@@ -1,0 +1,11 @@
+opencv-python
+numpy
+paddleocr
+paddlepaddle
+torch
+flask
+flask-socketio
+eventlet
+werkzeug
+ultralytics
+deep-sort-realtime

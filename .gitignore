@@ -1,0 +1,12 @@
+.venv/
+venv/
+__pycache__/
+*.pyd
+*.dll
+*.pt
+*.pth
+*.avi
+*.mp4
+runs/
+uploads/
+dataset/

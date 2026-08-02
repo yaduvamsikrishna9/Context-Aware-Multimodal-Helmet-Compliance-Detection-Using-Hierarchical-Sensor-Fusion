@@ -1,0 +1,1789 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>HelmetDetect — AI Road Safety Enforcement</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<!-- Socket.IO client — matches Flask-SocketIO on backend -->
+<script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+<style>
+/* ══════════════════════════════════════════
+   DESIGN SYSTEM — Dark Enforcement Theme
+   Fonts: Space Grotesk (UI) + IBM Plex Mono (data)
+   Palette: #060d1a base, #0f1f35 card, red/green/amber accents
+═══════════════════════════════════════════ */
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  /* Core surfaces */
+  --bg:       #060d1a;
+  --card:     #0c1829;
+  --card2:    #0f2038;
+  --border:   rgba(255,255,255,.07);
+  --border2:  rgba(255,255,255,.12);
+
+  /* Text */
+  --t1: #e8f0fe;
+  --t2: #8fa8c8;
+  --t3: #4d6a8a;
+
+  /* Accents */
+  --red:   #f43f5e;
+  --red2:  rgba(244,63,94,.12);
+  --grn:   #10b981;
+  --grn2:  rgba(16,185,129,.12);
+  --amb:   #f59e0b;
+  --amb2:  rgba(245,158,11,.12);
+  --blu:   #3b82f6;
+  --blu2:  rgba(59,130,246,.12);
+  --pur:   #a78bfa;
+  --pur2:  rgba(167,139,250,.12);
+
+  /* Glow shadows */
+  --glow-red: 0 0 20px rgba(244,63,94,.25);
+  --glow-grn: 0 0 20px rgba(16,185,129,.25);
+
+  /* Misc */
+  --mono: 'IBM Plex Mono', monospace;
+  --sans: 'Space Grotesk', sans-serif;
+  --r: 8px;
+  --rl: 12px;
+  --rxl: 16px;
+  --sh: 0 1px 3px rgba(0,0,0,.4);
+  --sh2: 0 8px 32px rgba(0,0,0,.5);
+}
+
+html,body{
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--t1);
+  background: var(--bg);
+  min-height: 100vh;
+}
+
+/* ══ PAGE ROUTER ══ */
+.page{display:none}.page.on{display:block}
+#pg-login.on{
+  display:flex;min-height:100vh;align-items:center;justify-content:center;
+  background: radial-gradient(ellipse 80% 60% at 50% 0%, rgba(59,130,246,.18) 0%, transparent 70%), var(--bg);
+  padding: 32px 20px;
+}
+
+/* ══ NOISE TEXTURE OVERLAY ══ */
+body::before{
+  content:'';position:fixed;inset:0;z-index:0;pointer-events:none;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.03'/%3E%3C/svg%3E");
+  background-size: 150px;
+  opacity: .6;
+}
+
+/* ══ TOAST ══ */
+#tw{position:fixed;top:16px;right:16px;z-index:9999;display:flex;flex-direction:column;gap:8px;pointer-events:none;width:320px}
+.ti{
+  background: var(--card2);border:1px solid var(--border2);border-radius:var(--r);
+  padding:11px 15px;font-size:12px;font-weight:500;pointer-events:all;
+  box-shadow:var(--sh2);animation:tin .2s ease;border-left:3px solid;
+}
+.ti.s{border-color:var(--grn);color:var(--grn)}
+.ti.e{border-color:var(--red);color:var(--red)}
+.ti.i{border-color:var(--blu);color:var(--blu)}
+.ti.w{border-color:var(--amb);color:var(--amb)}
+@keyframes tin{from{opacity:0;transform:translateX(12px)}to{opacity:1;transform:translateX(0)}}
+
+/* ══ MODAL ══ */
+.mo{display:none;position:fixed;inset:0;z-index:800;background:rgba(0,0,0,.7);backdrop-filter:blur(8px);align-items:center;justify-content:center;padding:20px}
+.mo.on{display:flex}
+.md{background:var(--card);border:1px solid var(--border2);border-radius:var(--rxl);box-shadow:var(--sh2);max-width:520px;width:100%;overflow:hidden;animation:mdin .2s ease}
+@keyframes mdin{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:scale(1)}}
+.mdh{padding:20px 24px;border-bottom:1px solid var(--border);display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.mdht{font-size:16px;font-weight:700;color:var(--t1)}.mdhs{font-size:12px;color:var(--t3);margin-top:3px}
+.mdb{padding:22px 24px}.mdf{padding:14px 24px;border-top:1px solid var(--border);display:flex;gap:10px;justify-content:flex-end;background:var(--card)}
+.xb{width:30px;height:30px;border-radius:var(--r);border:1px solid var(--border2);background:none;cursor:pointer;font-size:18px;color:var(--t3);display:flex;align-items:center;justify-content:center;transition:all .15s;flex-shrink:0}
+.xb:hover{background:var(--card2);color:var(--t1)}
+
+/* ══ FORMS ══ */
+.fl{margin-bottom:16px}
+.fl label{display:block;font-size:10px;font-weight:700;color:var(--t2);margin-bottom:6px;letter-spacing:.08em;text-transform:uppercase}
+.fi{
+  width:100%;background:var(--bg);border:1px solid var(--border2);border-radius:var(--r);
+  padding:10px 13px;font-size:13px;font-family:var(--sans);color:var(--t1);
+  outline:none;transition:border .15s,box-shadow .15s;-webkit-appearance:none;appearance:none;
+}
+.fi:focus{border-color:var(--blu);box-shadow:0 0 0 3px rgba(59,130,246,.15)}
+.fi::placeholder{color:var(--t3)}.g2f{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.fi option{background:var(--card)}
+
+/* ══ BUTTONS ══ */
+.btn{
+  padding:10px 18px;border-radius:var(--r);border:none;cursor:pointer;
+  font-family:var(--sans);font-weight:600;font-size:13px;
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;
+  transition:all .18s;white-space:nowrap;line-height:1;
+}
+.bp{background:var(--blu);color:#fff}.bp:hover{background:#2563eb;box-shadow:0 4px 14px rgba(59,130,246,.35)}
+.bs{background:var(--card2);color:var(--t2);border:1px solid var(--border2)}.bs:hover{background:var(--card);color:var(--t1)}
+.bam{background:var(--amb2);color:var(--amb);border:1px solid rgba(245,158,11,.25)}.bam:hover{background:rgba(245,158,11,.2)}
+.bpur{background:var(--pur2);color:var(--pur);border:1px solid rgba(167,139,250,.25)}.bpur:hover{background:rgba(167,139,250,.2)}
+.bred{background:var(--red2);color:var(--red);border:1px solid rgba(244,63,94,.25)}.bred:hover{background:rgba(244,63,94,.2)}
+.sm{padding:7px 14px;font-size:12px}.xs{padding:4px 10px;font-size:11px;border-radius:6px}
+.wf{width:100%}
+
+/* ══ TOGGLE ══ */
+.togrow{display:flex;align-items:center;justify-content:space-between;padding:13px 15px;background:var(--pur2);border:1px solid rgba(167,139,250,.2);border-radius:var(--r);margin-bottom:16px;gap:12px}
+.toglbl{font-size:13px;font-weight:600;color:var(--pur)}.togsub{font-size:11px;color:var(--t3);margin-top:2px}
+.togw{position:relative;width:38px;height:22px;flex-shrink:0;cursor:pointer}
+.togw input{display:none}
+.togtr{position:absolute;inset:0;background:var(--border2);border-radius:11px;transition:background .2s}
+.togw input:checked+.togtr{background:var(--pur)}
+.togth{position:absolute;top:3px;left:3px;width:16px;height:16px;background:#fff;border-radius:50%;pointer-events:none;transition:left .2s;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+.togw input:checked~.togth{left:19px}
+
+/* ══ NAV ══ */
+.nav{
+  height:58px;background:rgba(6,13,26,.9);backdrop-filter:blur(12px);
+  border-bottom:1px solid var(--border);
+  display:flex;align-items:center;justify-content:space-between;padding:0 24px;
+  position:sticky;top:0;z-index:100;
+}
+.nbrand{display:flex;align-items:center;gap:11px}
+.nlogo{
+  width:34px;height:34px;background:var(--red);border-radius:8px;
+  display:flex;align-items:center;justify-content:center;flex-shrink:0;
+  box-shadow:var(--glow-red);
+}
+.nlogo svg{width:17px;height:17px;fill:none;stroke:#fff;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.ntitle{font-size:15px;font-weight:700;color:var(--t1);letter-spacing:-.01em}
+.nsub{font-size:9px;color:var(--t3);font-weight:500;letter-spacing:.05em;text-transform:uppercase}
+.ntabs{display:flex;gap:2px;background:rgba(255,255,255,.04);border-radius:var(--r);padding:3px;border:1px solid var(--border)}
+.nt{padding:6px 16px;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;color:var(--t3);border:none;background:none;font-family:var(--sans);transition:all .15s}
+.nt:hover{color:var(--t1)}.nt.act{background:var(--card2);color:var(--blu);border:1px solid var(--border2)}
+.nright{display:flex;align-items:center;gap:9px}
+.nchip{background:var(--card2);border:1px solid var(--border2);border-radius:20px;padding:4px 12px;font-size:11px;font-weight:600;color:var(--t2);white-space:nowrap;font-family:var(--mono)}
+
+/* ══ LAYOUT ══ */
+.wrap{max-width:1280px;margin:0 auto;padding:28px 22px;position:relative;z-index:1}
+.g4{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.gp{display:grid;grid-template-columns:1fr 380px;gap:20px;align-items:start}
+
+/* ══ STAT CARDS ══ */
+.sc{
+  background:var(--card);border:1px solid var(--border);border-radius:var(--rl);
+  padding:20px 22px;position:relative;overflow:hidden;transition:border .2s;
+}
+.sc:hover{border-color:var(--border2)}
+.sc::before{content:'';position:absolute;top:0;left:0;right:0;height:2px;border-radius:2px 2px 0 0}
+.sc.rd::before{background:linear-gradient(90deg,var(--red),rgba(244,63,94,0))}
+.sc.gn::before{background:linear-gradient(90deg,var(--grn),rgba(16,185,129,0))}
+.sc.am::before{background:linear-gradient(90deg,var(--amb),rgba(245,158,11,0))}
+.sc.bl::before{background:linear-gradient(90deg,var(--blu),rgba(59,130,246,0))}
+.sv{font-family:var(--mono);font-size:26px;font-weight:700;color:var(--t1);line-height:1;margin-bottom:7px}
+.sl{font-size:10px;font-weight:600;color:var(--t3);letter-spacing:.08em;text-transform:uppercase}
+
+/* ══ TAGS ══ */
+.tag{display:inline-flex;align-items:center;font-size:10px;font-weight:700;padding:3px 9px;border-radius:20px;letter-spacing:.04em}
+.tg{background:var(--grn2);color:var(--grn);border:1px solid rgba(16,185,129,.25)}
+.tr2{background:var(--red2);color:var(--red);border:1px solid rgba(244,63,94,.25)}
+.tb{background:var(--blu2);color:var(--blu);border:1px solid rgba(59,130,246,.25)}
+.tvi{background:var(--pur2);color:var(--pur);border:1px solid rgba(167,139,250,.25)}
+.tam{background:var(--amb2);color:var(--amb);border:1px solid rgba(245,158,11,.25)}
+
+.sh{font-size:10px;font-weight:700;color:var(--t3);letter-spacing:.1em;text-transform:uppercase;display:flex;align-items:center;gap:12px;margin-bottom:18px}
+.sh::after{content:'';flex:1;height:1px;background:var(--border)}
+
+/* ══ PANELS ══ */
+.pn{background:var(--card);border:1px solid var(--border);border-radius:var(--rl);overflow:hidden}
+.pnh{padding:12px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;background:rgba(255,255,255,.02)}
+.pnt{font-size:11px;font-weight:700;color:var(--t2);letter-spacing:.05em;text-transform:uppercase}
+
+/* ══ DROP ZONE ══ */
+.dz{
+  border:2px dashed var(--border2);border-radius:var(--rl);padding:56px 32px;
+  text-align:center;cursor:pointer;transition:all .25s;background:var(--card);
+  position:relative;overflow:hidden;
+}
+.dz::before{
+  content:'';position:absolute;inset:0;
+  background:radial-gradient(ellipse 60% 50% at 50% 100%,rgba(59,130,246,.06) 0%,transparent 70%);
+  pointer-events:none;
+}
+.dz:hover,.dz.drag{border-color:var(--blu);background:rgba(59,130,246,.04)}
+.dz:hover .dzico{background:var(--blu2)}
+.dzico{width:60px;height:60px;background:rgba(255,255,255,.04);border-radius:14px;display:flex;align-items:center;justify-content:center;margin:0 auto 20px;transition:background .2s}
+.dzico svg{width:28px;height:28px;stroke:var(--t3);fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;transition:stroke .2s}
+.dz:hover .dzico svg,.dz.drag .dzico svg{stroke:var(--blu)}
+.dzt{font-size:18px;font-weight:700;color:var(--t1);margin-bottom:7px}
+.dzs{font-size:13px;color:var(--t3);margin-bottom:16px}
+.chips{display:flex;gap:6px;justify-content:center;flex-wrap:wrap}
+.chip{background:rgba(255,255,255,.04);border:1px solid var(--border2);border-radius:20px;padding:3px 10px;font-size:10px;font-weight:600;color:var(--t3)}
+.chip.vi{background:var(--pur2);color:var(--pur);border-color:rgba(167,139,250,.25)}
+
+/* ══ VIDEO PANEL ══ */
+.vpanel{background:var(--card);border:1px solid var(--border);border-radius:var(--rl);overflow:hidden}
+.vhead{
+  padding:12px 16px;border-bottom:1px solid var(--border);
+  display:flex;align-items:center;justify-content:space-between;
+  background:rgba(255,255,255,.02);
+}
+#vbox{
+  position:relative;width:100%;background:#000;overflow:hidden;min-height:360px;
+}
+#the-vid{
+  position:absolute;top:0;left:0;width:100%;height:100%;
+  display:block;object-fit:contain;background:#000;z-index:1;
+}
+/* The MJPEG stream image (used when backend is live) */
+#stream-img{
+  position:absolute;top:0;left:0;width:100%;height:100%;
+  object-fit:contain;background:#000;z-index:1;display:none;
+}
+#the-cv{
+  position:absolute;top:0;left:0;width:100%;height:100%;
+  pointer-events:none;z-index:2;
+}
+/* Scanline effect */
+#vbox::after{
+  content:'';position:absolute;inset:0;z-index:4;pointer-events:none;
+  background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,.06) 2px,rgba(0,0,0,.06) 4px);
+}
+.ov-tl{
+  position:absolute;top:12px;left:12px;
+  background:rgba(6,13,26,.88);border:1px solid var(--border2);
+  border-radius:var(--r);padding:10px 14px;font-family:var(--mono);
+  font-size:10px;line-height:2.3;color:rgba(200,220,240,.9);z-index:3;display:none;
+}
+.ov-tr{
+  position:absolute;top:12px;right:12px;
+  background:rgba(6,13,26,.88);border:1px solid var(--border2);
+  border-radius:var(--r);padding:7px 13px;font-family:var(--mono);
+  font-size:10px;color:var(--t3);z-index:3;display:none;
+}
+/* WS badge */
+.ws-badge{
+  position:absolute;bottom:12px;left:12px;z-index:3;
+  background:rgba(6,13,26,.88);border:1px solid var(--border2);border-radius:20px;
+  padding:4px 10px;font-family:var(--mono);font-size:9px;font-weight:600;
+  display:none;align-items:center;gap:6px;
+}
+.vfoot{
+  padding:11px 16px;border-top:1px solid var(--border);
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  background:rgba(255,255,255,.02);
+}
+
+/* ══ FEED ══ */
+.feed{max-height:280px;overflow-y:auto;padding:10px}
+.feed::-webkit-scrollbar{width:3px}.feed::-webkit-scrollbar-thumb{background:var(--border2);border-radius:2px}
+.fe{
+  background:var(--red2);border:1px solid rgba(244,63,94,.2);
+  border-radius:var(--r);padding:11px 13px;margin-bottom:8px;
+  animation:fein .25s ease;border-left:3px solid var(--red);
+}
+@keyframes fein{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:translateY(0)}}
+.fetop{display:flex;align-items:center;justify-content:space-between;margin-bottom:5px}
+.fepl{font-family:var(--mono);font-size:12px;font-weight:700;background:var(--card2);border:1px solid var(--border2);border-radius:5px;padding:2px 8px;letter-spacing:.08em;color:var(--t1)}
+.fets{font-size:10px;color:var(--t3);font-family:var(--mono)}
+.fenm{font-size:12px;font-weight:600;color:var(--amb)}.fefi{font-family:var(--mono);font-size:12px;font-weight:700;color:var(--red)}
+.felo{font-size:11px;color:var(--t3);margin-top:4px}
+
+/* ══ MINI STATS ══ */
+.msg{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:12px}
+.ms{background:rgba(255,255,255,.03);border-radius:var(--r);padding:12px;text-align:center;border:1px solid var(--border)}
+.msv{font-family:var(--mono);font-size:18px;font-weight:700;color:var(--t1)}.msl{font-size:10px;font-weight:600;color:var(--t3);text-transform:uppercase;letter-spacing:.05em;margin-top:4px}
+
+/* ══ INFO BOX ══ */
+.ib{background:rgba(255,255,255,.02);border:1px solid var(--border);border-radius:var(--r);padding:13px 15px;font-family:var(--mono);font-size:11px;line-height:2.2}
+.ib .k{color:var(--t3)}.ib .v{color:var(--blu);font-weight:500}.ib .vg{color:var(--grn);font-weight:500}.ib .vv{color:var(--pur);font-weight:500}
+.ibt{font-size:12px;font-weight:700;color:var(--t1);margin-bottom:9px;font-family:var(--sans)}
+
+/* ══ PULSE DOT ══ */
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex-shrink:0}
+.dg{background:var(--grn);box-shadow:var(--glow-grn);animation:dp 1.3s infinite}
+.dr{background:var(--red);box-shadow:var(--glow-red);animation:dp .9s infinite}
+@keyframes dp{0%,100%{opacity:1}50%{opacity:.25}}
+
+/* ══ PROGRESS BAR ══ */
+.pb{height:3px;background:rgba(255,255,255,.06);border-radius:2px;overflow:hidden}
+.pbf{height:100%;background:linear-gradient(90deg,var(--blu),var(--pur));border-radius:2px;transition:width .5s ease}
+
+/* ══ OTP ══ */
+.otpr{display:flex;gap:8px}
+.ob{
+  width:44px;height:52px;text-align:center;
+  background:var(--bg);border:1.5px solid var(--border2);border-radius:var(--r);
+  color:var(--t1);font-size:22px;font-family:var(--mono);font-weight:700;
+  outline:none;transition:all .15s;-webkit-appearance:none;appearance:none;
+}
+.ob:focus{border-color:var(--blu);box-shadow:0 0 0 3px rgba(59,130,246,.15)}
+
+/* ══ TABLE ══ */
+.rtw{overflow-x:auto}
+.rt{width:100%;border-collapse:collapse;min-width:900px}
+.rt th{font-size:10px;font-weight:700;color:var(--t3);text-transform:uppercase;letter-spacing:.06em;padding:10px 14px;border-bottom:1px solid var(--border2);text-align:left;white-space:nowrap;background:rgba(255,255,255,.02)}
+.rt td{padding:12px 14px;border-bottom:1px solid var(--border);vertical-align:middle;font-size:13px}
+.rt tr:last-child td{border-bottom:none}.rt tbody tr:hover td{background:var(--blu2)}
+.pchip{display:inline-block;background:var(--t1);color:var(--bg);border-radius:5px;padding:3px 9px;font-family:var(--mono);font-size:12px;font-weight:700;letter-spacing:.06em}
+.famt{font-family:var(--mono);font-weight:700;color:var(--red)}
+
+/* ══ IR BADGE ══ */
+.irbadge{display:inline-flex;align-items:center;gap:7px;background:var(--pur2);border:1px solid rgba(167,139,250,.25);border-radius:20px;padding:5px 13px;font-size:11px;font-weight:600;color:var(--pur)}
+.irdot{width:7px;height:7px;background:var(--pur);border-radius:50%;animation:dp 1.5s infinite;flex-shrink:0}
+
+.sep{height:1px;background:var(--border);margin:24px 0}
+
+/* ══ WS STATUS ══ */
+.ws-status{
+  display:inline-flex;align-items:center;gap:6px;
+  font-family:var(--mono);font-size:10px;font-weight:600;color:var(--t3);
+  padding:4px 10px;background:rgba(255,255,255,.03);border:1px solid var(--border);border-radius:20px;
+}
+.ws-dot{width:6px;height:6px;border-radius:50%;background:var(--t3);transition:background .3s}
+.ws-dot.on{background:var(--grn);box-shadow:var(--glow-grn);animation:dp 1.3s infinite}
+.ws-dot.off{background:var(--red)}
+
+/* ══ LOGIN CARD ══ */
+.lcard{
+  display:flex;box-shadow:0 40px 80px rgba(0,0,0,.6);border-radius:20px;
+  overflow:hidden;width:880px;max-width:100%;min-height:540px;
+  border:1px solid var(--border2);
+}
+.lleft{
+  flex:1.1;background:linear-gradient(155deg,#0f1f6e,#1e3a8a 55%,#1d4ed8);
+  padding:48px;display:flex;flex-direction:column;justify-content:space-between;min-width:260px;
+  position:relative;overflow:hidden;
+}
+.lleft::before{
+  content:'';position:absolute;top:-80px;right:-80px;
+  width:300px;height:300px;border-radius:50%;
+  background:radial-gradient(circle,rgba(59,130,246,.3) 0%,transparent 70%);
+}
+.lleft::after{
+  content:'';position:absolute;bottom:-60px;left:-60px;
+  width:240px;height:240px;border-radius:50%;
+  background:radial-gradient(circle,rgba(99,102,241,.2) 0%,transparent 70%);
+}
+.lright{flex:1;background:var(--card);padding:48px;display:flex;flex-direction:column;justify-content:center}
+
+/* ══ GRID PATTERN ══ */
+.lleft-grid{
+  position:absolute;inset:0;
+  background-image:linear-gradient(rgba(255,255,255,.04) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.04) 1px,transparent 1px);
+  background-size:40px 40px;pointer-events:none;
+}
+
+/* ══ SECTION HEADER ══ */
+.pg-title{font-size:22px;font-weight:700;color:var(--t1);letter-spacing:-.02em}
+.pg-sub{font-size:12px;color:var(--t3);margin-top:5px}
+
+@media(max-width:960px){.gp{grid-template-columns:1fr}.g4{grid-template-columns:1fr 1fr}.lleft{display:none}}
+@media(max-width:600px){.g4{grid-template-columns:1fr 1fr}.g2{grid-template-columns:1fr}.g2f{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div id="tw"></div>
+
+<!-- LOCATION MODAL -->
+<div class="mo" id="mo-loc">
+  <div class="md">
+    <div class="mdh">
+      <div><div class="mdht">Set Checkpoint Location</div><div class="mdhs">Enter where this footage was recorded</div></div>
+      <button class="xb" id="xloc">&#x2715;</button>
+    </div>
+    <div class="mdb">
+      <div class="togrow">
+        <div><div class="toglbl">Infrared / Night Vision / Thermal Mode</div><div class="togsub">Adjusts overlay colours for IR/thermal footage</div></div>
+        <label class="togw"><input type="checkbox" id="ir-tog"><div class="togtr"></div><div class="togth"></div></label>
+      </div>
+      <div class="fl"><label>Area / Checkpoint Name *</label><input class="fi" id="li-area" placeholder="e.g. Silk Board Junction, NH44 Toll, VIT Gate"></div>
+      <div class="g2f">
+        <div class="fl"><label>City / Town *</label><input class="fi" id="li-city" placeholder="e.g. Bengaluru"></div>
+        <div class="fl"><label>State *</label>
+          <select class="fi" id="li-state">
+            <option value="">Select state</option>
+            <option>Andhra Pradesh</option><option>Assam</option><option>Bihar</option><option>Chhattisgarh</option><option>Delhi</option><option>Goa</option><option>Gujarat</option><option>Haryana</option><option>Himachal Pradesh</option><option>Jharkhand</option><option>Karnataka</option><option>Kerala</option><option>Madhya Pradesh</option><option>Maharashtra</option><option>Manipur</option><option>Odisha</option><option>Punjab</option><option>Rajasthan</option><option>Tamil Nadu</option><option>Telangana</option><option>Uttar Pradesh</option><option>Uttarakhand</option><option>West Bengal</option>
+          </select>
+        </div>
+      </div>
+      <div class="fl"><label>Camera / Device ID (optional)</label><input class="fi" id="li-cam" placeholder="e.g. CAM-001"></div>
+    </div>
+    <div class="mdf">
+      <button class="btn bs" id="cnc-loc">Cancel</button>
+      <button class="btn bp" id="ok-loc">Confirm &amp; Start Upload</button>
+    </div>
+  </div>
+</div>
+
+<!-- NOTIFY MODAL -->
+<div class="mo" id="mo-notif">
+  <div class="md">
+    <div class="mdh">
+      <div><div class="mdht">Send Challan Notice</div><div class="mdhs" id="notif-to">—</div></div>
+      <button class="xb" id="xnotif">&#x2715;</button>
+    </div>
+    <div class="mdb">
+      <div style="background:var(--grn2);border-radius:var(--r);padding:16px;border-left:3px solid var(--grn);margin-bottom:14px">
+        <div style="font-size:10px;font-weight:700;color:var(--grn);letter-spacing:.08em;margin-bottom:9px;text-transform:uppercase">SMS Message Preview</div>
+        <div id="notif-msg" style="font-family:var(--mono);font-size:11px;color:var(--t2);line-height:2;white-space:pre-wrap"></div>
+      </div>
+      <!-- Email section -->
+      <div style="background:var(--blu2);border:1px solid rgba(59,130,246,.2);border-radius:var(--r);padding:14px;margin-bottom:14px">
+        <div style="font-size:10px;font-weight:700;color:var(--blu);letter-spacing:.08em;margin-bottom:10px;text-transform:uppercase">Email Challan Notice</div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <input class="fi" id="notif-email" placeholder="owner@example.com"
+                 style="flex:1;font-size:12px;padding:8px 11px;font-family:var(--mono)">
+          <button class="btn bp sm" id="btn-send-email" style="white-space:nowrap;flex-shrink:0">
+            Send Email
+          </button>
+        </div>
+        <div id="notif-email-status" style="font-size:11px;margin-top:8px;display:none"></div>
+      </div>
+      <div style="font-size:11px;color:var(--amb);background:var(--amb2);border:1px solid rgba(245,158,11,.2);border-radius:var(--r);padding:9px 13px;font-weight:500">
+        SMS: Replace with Fast2SMS / MSG91 / Twilio. Email: set HD_EMAIL_SENDER + HD_EMAIL_PASSWORD env vars.
+      </div>
+    </div>
+    <div class="mdf"><button class="btn bs" id="cnc-notif">Cancel</button><button class="btn bp" id="ok-notif">Mark as Notified</button></div>
+  </div>
+</div>
+
+<!-- ═══════════════════════ LOGIN ═══════════════════════ -->
+<div id="pg-login" class="page on">
+  <div class="lcard">
+    <div class="lleft">
+      <div class="lleft-grid"></div>
+      <div style="position:relative;z-index:1">
+        <div style="width:44px;height:44px;background:rgba(255,255,255,.15);border-radius:10px;display:flex;align-items:center;justify-content:center;margin-bottom:28px;border:1px solid rgba(255,255,255,.2)">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        </div>
+        <div style="font-size:28px;font-weight:700;color:#fff;line-height:1.2;margin-bottom:14px;letter-spacing:-.02em">Helmet Violation<br>Detection System</div>
+        <div style="font-size:13px;color:rgba(255,255,255,.7);line-height:1.9">AI-powered road safety enforcement. Upload any traffic video and automatically detect helmet violations, read number plates, and generate challan reports.</div>
+      </div>
+      <div style="position:relative;z-index:1;display:flex;flex-direction:column;gap:11px;margin-top:32px">
+        <div style="display:flex;align-items:center;gap:10px"><div style="width:5px;height:5px;background:rgba(255,255,255,.5);border-radius:50%;flex-shrink:0"></div><div style="font-size:13px;color:rgba(255,255,255,.8)">All video formats — MP4, AVI, MKV, MOV, WEBM and more</div></div>
+        <div style="display:flex;align-items:center;gap:10px"><div style="width:5px;height:5px;background:rgba(255,255,255,.5);border-radius:50%;flex-shrink:0"></div><div style="font-size:13px;color:rgba(255,255,255,.8)">Infrared and thermal camera support</div></div>
+        <div style="display:flex;align-items:center;gap:10px"><div style="width:5px;height:5px;background:rgba(255,255,255,.5);border-radius:50%;flex-shrink:0"></div><div style="font-size:13px;color:rgba(255,255,255,.8)">Real-time bounding boxes via WebSocket</div></div>
+        <div style="display:flex;align-items:center;gap:10px"><div style="width:5px;height:5px;background:rgba(255,255,255,.5);border-radius:50%;flex-shrink:0"></div><div style="font-size:13px;color:rgba(255,255,255,.8)">SMS challan notices and CSV export</div></div>
+      </div>
+    </div>
+    <div class="lright">
+      <div style="font-size:26px;font-weight:700;color:var(--t1);margin-bottom:5px;letter-spacing:-.02em">Welcome back</div>
+      <div style="font-size:13px;color:var(--t3);margin-bottom:30px">Sign in with your mobile number via OTP</div>
+      <div id="step-ph">
+        <div class="fl">
+          <label>Mobile Number</label>
+          <div style="display:flex;border:1.5px solid var(--border2);border-radius:var(--r);overflow:hidden">
+            <div style="padding:10px 13px;background:rgba(255,255,255,.03);font-family:var(--mono);font-size:13px;font-weight:700;color:var(--t2);border-right:1px solid var(--border2);flex-shrink:0">+91</div>
+            <input type="tel" id="ph" maxlength="10" placeholder="10-digit number" style="flex:1;border:none;outline:none;padding:10px 13px;font-size:14px;font-family:var(--mono);color:var(--t1);background:transparent;min-width:0">
+          </div>
+        </div>
+        <button class="btn bp wf" id="btn-send" style="height:44px;font-size:14px">Send OTP</button>
+        <div style="margin-top:14px;font-size:11px;color:var(--t3);text-align:center;line-height:1.8">Demo mode — OTP shown on screen<br>Production: integrate MSG91 / Fast2SMS</div>
+      </div>
+      <div id="step-otp" style="display:none">
+        <div style="background:var(--grn2);border:1.5px solid rgba(16,185,129,.25);border-radius:var(--r);padding:14px 16px;display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;gap:12px">
+          <div style="font-size:12px;font-weight:600;color:var(--t2)">Your OTP (demo)</div>
+          <div id="otp-val" style="font-family:var(--mono);font-size:24px;font-weight:700;color:var(--grn);letter-spacing:10px"></div>
+        </div>
+        <div class="fl">
+          <label>Enter 6-digit OTP</label>
+          <div class="otpr">
+            <input class="ob" id="o0" maxlength="1"><input class="ob" id="o1" maxlength="1">
+            <input class="ob" id="o2" maxlength="1"><input class="ob" id="o3" maxlength="1">
+            <input class="ob" id="o4" maxlength="1"><input class="ob" id="o5" maxlength="1">
+          </div>
+        </div>
+        <button class="btn bp wf" id="btn-verify" style="margin-bottom:10px;height:44px;font-size:14px">Verify and Continue</button>
+        <button class="btn bs wf" id="btn-resend" style="height:40px">Resend OTP</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════ DASHBOARD ═══════════════════════ -->
+<div id="pg-dash" class="page">
+  <nav class="nav">
+    <div class="nbrand">
+      <div class="nlogo"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></div>
+      <div><div class="ntitle">HelmetDetect</div><div class="nsub">AI Road Safety System</div></div>
+    </div>
+    <div class="ntabs">
+      <button class="nt act" onclick="SP('pg-dash')">Dashboard</button>
+      <button class="nt" id="tab-proc" style="display:none" onclick="SP('pg-proc')">Processing</button>
+      <button class="nt" id="tab-res" style="display:none" onclick="showResults()">Results</button>
+    </div>
+    <div class="nright">
+      <div class="ws-status" id="ws-status-d"><div class="ws-dot" id="ws-dot-d"></div><span id="ws-label-d">WS Offline</span></div>
+      <div class="nchip" id="d-loc" style="display:none;color:var(--amb)"></div>
+      <div class="nchip" id="d-ph">+91 —</div>
+      <button class="btn bs sm" onclick="doLogout()">Sign out</button>
+    </div>
+  </nav>
+  <div class="wrap">
+    <div style="display:flex;align-items:flex-end;justify-content:space-between;margin-bottom:26px;flex-wrap:wrap;gap:12px">
+      <div><div class="pg-title">Dashboard</div><div class="pg-sub" id="dash-dt">—</div></div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <span class="tag tb">YOLOv8 Ready</span>
+        <span class="tag tvi" id="d-ir-tag" style="display:none">Infrared Mode</span>
+      </div>
+    </div>
+    <div class="g4" style="margin-bottom:28px">
+      <div class="sc rd"><div class="sv" id="d-v">0</div><div class="sl">Violations</div></div>
+      <div class="sc gn"><div class="sv" id="d-a">Rs.0</div><div class="sl">Total Fine</div></div>
+      <div class="sc am"><div class="sv" id="d-n">0</div><div class="sl">Notified</div></div>
+      <div class="sc bl"><div class="sv" id="d-vp">0</div><div class="sl">Videos Processed</div></div>
+    </div>
+    <div class="sh">Upload Video for Analysis</div>
+    <div class="dz" id="dz">
+      <input type="file" id="vf" style="display:none">
+      <div class="dzico">
+        <svg viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="3"/><line x1="7" y1="2" x2="7" y2="22"/><line x1="17" y1="2" x2="17" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/><line x1="2" y1="7" x2="7" y2="7"/><line x1="17" y1="7" x2="22" y2="7"/><line x1="17" y1="17" x2="22" y2="17"/><line x1="2" y1="17" x2="7" y2="17"/></svg>
+      </div>
+      <div class="dzt">Drop any video file here, or click to browse</div>
+      <div class="dzs">MP4 · AVI · MKV · MOV · WEBM · TS · 3GP · WMV — all formats accepted</div>
+      <div class="chips">
+        <span class="chip">MP4</span><span class="chip">AVI</span><span class="chip">MKV</span><span class="chip">MOV</span>
+        <span class="chip">WEBM</span><span class="chip">TS</span><span class="chip">3GP</span><span class="chip">WMV</span>
+        <span class="chip vi">Infrared</span><span class="chip vi">Thermal</span>
+      </div>
+    </div>
+    <div class="sep"></div>
+    <div class="sh">System Specifications</div>
+    <div class="g2">
+      <div class="ib"><div class="ibt">Detection Engine</div><span class="k">Model: </span><span class="v">YOLOv8 Custom Trained</span><br><span class="k">Classes: </span><span class="v">helmet, no-helmet, bike, plate</span><br><span class="k">Confidence: </span><span class="vg">0.85 threshold</span><br><span class="k">NMS IoU: </span><span class="vg">0.45</span><br><span class="k">OCR: </span><span class="v">PaddleOCR + regex plate filter</span><br><span class="k">Tracking: </span><span class="v">DeepSORT + temporal stabilisation</span></div>
+      <div class="ib"><div class="ibt">Infrared / Thermal Support</div><span class="k">Processing: </span><span class="vv">CLAHE contrast enhance</span><br><span class="k">Wavelength: </span><span class="vv">IR 850nm / 940nm</span><br><span class="k">Head detect: </span><span class="vv">thermal contour mapping</span><br><span class="k">Plate OCR: </span><span class="vv">IR-reflective adapted</span><br><span class="k">Min resolution: </span><span class="vg">480p recommended</span><br><span class="k">Overlay: </span><span class="vv">purple glow boxes via WebSocket</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════ PROCESSING ═══════════════════════ -->
+<div id="pg-proc" class="page">
+  <nav class="nav">
+    <div class="nbrand">
+      <div class="nlogo"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></div>
+      <div><div class="ntitle">HelmetDetect</div><div class="nsub">AI Road Safety System</div></div>
+    </div>
+    <div class="ntabs"><button class="nt" onclick="SP('pg-dash')">Dashboard</button><button class="nt act">Processing</button><button class="nt" id="ptab-res" style="display:none" onclick="showResults()">Results</button></div>
+    <div class="nright">
+      <div class="ws-status" id="ws-status-p"><div class="ws-dot" id="ws-dot-p"></div><span id="ws-label-p">WS Offline</span></div>
+      <div class="nchip" id="p-loc" style="display:none;color:var(--amb)"></div>
+      <div class="nchip" id="p-ir" style="display:none;background:var(--pur2);color:var(--pur);border-color:rgba(167,139,250,.25)">IR Mode</div>
+      <div class="nchip" id="p-ph">+91 —</div>
+      <button class="btn bs sm" onclick="doLogout()">Sign out</button>
+    </div>
+  </nav>
+  <div class="wrap">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;flex-wrap:wrap;gap:12px">
+      <div>
+        <div class="pg-title">Processing Video</div>
+        <div style="font-size:11px;color:var(--t3);margin-top:5px;font-family:var(--mono);word-break:break-all;max-width:600px" id="proc-fn">—</div>
+      </div>
+      <div style="display:flex;gap:9px;align-items:center;flex-wrap:wrap">
+        <span class="irbadge" id="proc-ir" style="display:none"><span class="irdot"></span>Infrared Mode</span>
+        <button class="btn bs sm" onclick="SP('pg-dash')">Back</button>
+        <button class="btn bp sm" id="btn-vres" style="display:none" onclick="showResults()">View Full Report</button>
+      </div>
+    </div>
+    <div class="gp">
+      <!-- LEFT: Video + Canvas -->
+      <div>
+        <div class="vpanel">
+          <div class="vhead">
+            <div style="display:flex;align-items:center;gap:9px">
+              <span class="dot" id="proc-dot" style="display:none"></span>
+              <span id="proc-ht" style="font-size:12px;font-weight:500;color:var(--t2)">Upload a video to begin</span>
+            </div>
+            <span style="font-family:var(--mono);font-size:10px;color:var(--t3)" id="fps-l">FPS —</span>
+          </div>
+          <div id="vbox">
+            <!-- MJPEG stream from backend -->
+            <img id="stream-img" alt="Video stream">
+            <!-- Fallback HTML5 video (if no backend) -->
+            <video id="the-vid" controls preload="auto" style="display:none"></video>
+            <!-- Bounding box overlay canvas (WebSocket data drawn here) -->
+            <canvas id="the-cv"></canvas>
+            <!-- Overlay HUD top-left -->
+            <div class="ov-tl" id="ov-tl">
+              <div id="ov-c" style="color:var(--grn)">Conf: —</div>
+              <div id="ov-f">FPS: —</div>
+              <div id="ov-fr">Frame: —</div>
+              <div id="ov-ir" style="color:var(--pur);display:none">⬡ Infrared Active</div>
+            </div>
+            <!-- Overlay HUD top-right -->
+            <div class="ov-tr" id="ov-tr">
+              <div id="ov-model" style="color:var(--grn)">YOLOv8 + PaddleOCR</div>
+            </div>
+            <!-- WS badge bottom-left -->
+            <div class="ws-badge" id="ws-badge">
+              <div class="ws-dot" id="ws-badge-dot"></div>
+              <span id="ws-badge-label">WebSocket</span>
+            </div>
+          </div>
+          <div class="vfoot">
+            <div style="font-size:11px;color:var(--t3)">
+              Frames: <span id="fc" style="color:var(--t1);font-weight:700;font-family:var(--mono)">0</span>
+              &nbsp;&nbsp;Violations: <span id="fv" style="color:var(--red);font-weight:700;font-family:var(--mono)">0</span>
+              &nbsp;&nbsp;<span id="fst" style="color:var(--t3)">Waiting...</span>
+            </div>
+            <div style="width:120px"><div class="pb"><div class="pbf" id="prg" style="width:0%"></div></div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT: Feed + Stats -->
+      <div style="display:flex;flex-direction:column;gap:14px">
+        <div class="pn">
+          <div class="pnh">
+            <div style="display:flex;align-items:center;gap:8px">
+              <span class="dot dr" id="feed-dot" style="display:none"></span>
+              <span class="pnt">Live Detection Feed</span>
+            </div>
+            <span class="tag tr2" id="feed-cnt" style="display:none">0 events</span>
+          </div>
+          <div class="feed" id="feed">
+            <div id="feed-ph" style="font-size:12px;color:var(--t3);text-align:center;padding:32px 0;font-style:italic;line-height:1.8">
+              Video stream will begin after upload.<br>Detections appear here in real-time.
+            </div>
+          </div>
+        </div>
+
+        <div class="pn">
+          <div class="pnh"><span class="pnt">Session Statistics</span></div>
+          <div class="msg">
+            <div class="ms"><div class="msv" id="ms-v" style="color:var(--red)">0</div><div class="msl">Violations</div></div>
+            <div class="ms"><div class="msv" id="ms-r" style="color:var(--amb)">0</div><div class="msl">No Helmet</div></div>
+            <div class="ms"><div class="msv" id="ms-f" style="color:var(--grn)">Rs.0</div><div class="msl">Fine Total</div></div>
+            <div class="ms"><div class="msv" id="ms-fr" style="color:var(--blu)">0</div><div class="msl">Frames</div></div>
+          </div>
+        </div>
+
+        <div class="pn">
+          <div class="pnh"><span class="pnt">Model Output</span></div>
+          <div style="padding:13px">
+            <div class="ib">
+              <span class="k">Status: </span><span id="ml-s" class="v">IDLE</span><br>
+              <span class="k">Mode: </span><span id="ml-m" class="v">—</span><br>
+              <span class="k">Confidence: </span><span id="ml-c" class="v">—</span><br>
+              <span class="k">Plate OCR: </span><span id="ml-p" class="v">—</span><br>
+              <span class="k">WebSocket: </span><span id="ml-ws" class="v">Disconnected</span><br>
+              <span class="k">Location: </span><span id="ml-l" class="v">—</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════ RESULTS ═══════════════════════ -->
+<div id="pg-res" class="page">
+  <nav class="nav">
+    <div class="nbrand">
+      <div class="nlogo"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></div>
+      <div><div class="ntitle">HelmetDetect</div><div class="nsub">AI Road Safety System</div></div>
+    </div>
+    <div class="ntabs">
+      <button class="nt" onclick="SP('pg-dash')">Dashboard</button>
+      <button class="nt" onclick="SP('pg-proc')">Processing</button>
+      <button class="nt act">Results</button>
+    </div>
+    <div class="nright"><div class="nchip" id="r-ph">+91 —</div><button class="btn bs sm" onclick="doLogout()">Sign out</button></div>
+  </nav>
+  <div class="wrap">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:22px;flex-wrap:wrap;gap:12px">
+      <div><div class="pg-title">Challan Violation Report</div><div class="pg-sub" id="res-sub">—</div></div>
+      <div style="display:flex;gap:9px;flex-wrap:wrap">
+        <button class="btn bs sm" onclick="SP('pg-dash')">Upload New</button>
+        <button class="btn bam sm" id="btn-na">Notify All</button>
+        <button class="btn bp sm" id="btn-csv">Download CSV</button>
+      </div>
+    </div>
+    <div class="g4" style="margin-bottom:22px">
+      <div class="sc rd"><div class="sv" id="rs-v" style="color:var(--red)">0</div><div class="sl">Violations</div></div>
+      <div class="sc gn"><div class="sv" id="rs-a" style="color:var(--grn)">Rs.0</div><div class="sl">Total Fine</div></div>
+      <div class="sc am"><div class="sv" id="rs-n" style="color:var(--amb)">0</div><div class="sl">Notices Sent</div></div>
+      <div class="sc bl"><div class="sv" id="rs-loc" style="font-size:13px;padding-top:5px;color:var(--blu)">—</div><div class="sl">Location</div></div>
+    </div>
+    <div class="pn rtw">
+      <table class="rt">
+        <thead><tr><th>#</th><th>Time</th><th>Owner</th><th>Number Plate</th><th>Violation</th><th>Fine (Rs)</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody id="rtb"></tbody>
+      </table>
+    </div>
+    <div style="margin-top:14px;font-size:11px;color:var(--t3);text-align:center;padding-bottom:4px;line-height:1.8">
+      SMS: Fast2SMS · MSG91 · Twilio · TextLocal &nbsp;|&nbsp; Challan: parivahan.gov.in
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════ SCRIPTS ═══════════════════════ -->
+<script>
+/* ══════════════════════════════════════════════════════
+   STATE
+═══════════════════════════════════════════════════════ */
+var A = {
+  phone:'', otp:'', area:'', city:'', state:'', cam:'', loc:'', isIR:false,
+  violations:[], notified:{}, vids:0, file:null, pnotif:null, blobUrl:null,
+  currentFilename:null, timers:[], sessionStart:null, _restDone:false
+};
+
+/* ══ WebSocket (Socket.IO) ══ */
+var socket = null;
+var wsConnected = false;
+
+/* ══ REST fallback globals — FIX 1: declared at top level so they are
+   always in scope regardless of which function references them first ══ */
+var _restPollTimer = null;
+var _restKillTimer = null;
+var _restKnownIds  = {};
+
+/* ══════════════════════════════════════════════════════
+   UTILS
+═══════════════════════════════════════════════════════ */
+function g(id){return document.getElementById(id);}
+function txt(id,v){var e=g(id);if(e)e.textContent=v;}
+function toast(msg,t,d){
+  t=t||'s';d=d||4500;
+  var w=g('tw'),el=document.createElement('div');
+  el.className='ti '+t;el.textContent=msg;w.appendChild(el);
+  setTimeout(function(){try{w.removeChild(el);}catch(e){}},d);
+}
+function SP(id){
+  document.querySelectorAll('.page').forEach(function(p){p.classList.remove('on');});
+  g(id).classList.add('on');
+  window.scrollTo(0,0);
+  if(id==='pg-proc') syncVboxHeight();
+}
+function syncVboxHeight(){
+  var box=g('vbox');if(!box)return;
+  var w=box.offsetWidth||640;
+  box.style.height=Math.round(w*0.5625)+'px';
+}
+window.addEventListener('resize',syncVboxHeight);
+function clrTimers(){A.timers.forEach(function(t){clearTimeout(t);clearInterval(t);});A.timers=[];}
+function openMo(id){g(id).classList.add('on');}
+function closeMo(id){g(id).classList.remove('on');}
+function localTimestamp(d){
+  d=d||new Date();
+  function pad(n){return String(n).padStart(2,'0');}
+  return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+' '+
+         pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds());
+}
+
+/* Clock */
+function tick(){var e=g('dash-dt');if(e)e.textContent=new Date().toLocaleString('en-IN',{weekday:'long',year:'numeric',month:'long',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:true});}
+setInterval(tick,1000);
+
+/* Modal close */
+['xloc','cnc-loc'].forEach(function(id){g(id).onclick=function(){closeMo('mo-loc');};});
+g('mo-loc').onclick=function(e){if(e.target===this)closeMo('mo-loc');};
+['xnotif','cnc-notif'].forEach(function(id){g(id).onclick=function(){closeMo('mo-notif');};});
+g('mo-notif').onclick=function(e){if(e.target===this)closeMo('mo-notif');};
+
+/* ══════════════════════════════════════════════════════
+   LOGIN
+═══════════════════════════════════════════════════════ */
+g('ph').oninput=function(){this.value=this.value.replace(/\D/g,'');};
+g('ph').onkeydown=function(e){if(e.key==='Enter')doSend();};
+for(var _i=0;_i<6;_i++){
+  (function(i){
+    g('o'+i).oninput=function(){this.value=this.value.replace(/\D/g,'').slice(0,1);if(this.value&&i<5)g('o'+(i+1)).focus();};
+    g('o'+i).onkeydown=function(e){if(e.key==='Backspace'&&!this.value&&i>0){e.preventDefault();g('o'+(i-1)).focus();}if(e.key==='Enter')doVerify();};
+  })(_i);
+}
+g('btn-send').onclick=doSend;
+g('btn-verify').onclick=doVerify;
+g('btn-resend').onclick=function(){
+  A.otp=String(Math.floor(100000+Math.random()*900000));
+  txt('otp-val',A.otp);toast('New OTP generated','i');
+};
+function doSend(){
+  var p=g('ph').value;if(p.length!==10){toast('Enter a valid 10-digit mobile number','e');return;}
+  A.phone=p;A.otp=String(Math.floor(100000+Math.random()*900000));
+  txt('otp-val',A.otp);g('step-ph').style.display='none';g('step-otp').style.display='block';g('o0').focus();
+  toast('OTP ready — see the green box','i');
+}
+function doVerify(){
+  var e='';for(var i=0;i<6;i++)e+=g('o'+i).value;
+  if(e===A.otp){
+    var ph='+91 '+A.phone;
+    ['d-ph','p-ph','r-ph'].forEach(function(id){txt(id,ph);});
+    SP('pg-dash');tick();
+    initWebSocket(); /* Connect WS on login */
+    toast('Signed in. Welcome!','s');
+  }else{toast('Incorrect OTP.','e');for(var i=0;i<6;i++)g('o'+i).value='';g('o0').focus();}
+}
+function doLogout(){
+  clrTimers();
+  if(socket){socket.disconnect();socket=null;}
+  wsConnected=false;updateWSUI();
+  var vid=g('the-vid');vid.pause();vid.removeAttribute('src');vid.load();
+  var si=g('stream-img');si.src='';si.style.display='none';
+  if(A.blobUrl){URL.revokeObjectURL(A.blobUrl);A.blobUrl=null;}
+  clearCanvas();
+  A={phone:'',otp:'',area:'',city:'',state:'',cam:'',loc:'',isIR:false,violations:[],notified:{},vids:0,file:null,pnotif:null,blobUrl:null,currentFilename:null,timers:[],sessionStart:null,_restDone:false};
+  ['tab-proc','tab-res','ptab-res'].forEach(function(id){g(id).style.display='none';});
+  g('step-ph').style.display='block';g('step-otp').style.display='none';g('ph').value='';
+  for(var i=0;i<6;i++)g('o'+i).value='';
+  SP('pg-login');
+}
+
+/* ══════════════════════════════════════════════════════
+   WEBSOCKET — replaces SSE for violations + bounding boxes
+   Backend needs: flask-socketio
+   Emits: 'violation' (violation dict) and 'detection' (box data)
+═══════════════════════════════════════════════════════ */
+function initWebSocket(){
+  if(socket&&socket.connected)return;
+  if(typeof io !== 'function'){
+    wsConnected=false;
+    updateWSUI();
+    console.warn('[WS] Socket.IO client was not loaded; using REST fallback');
+    if(A.currentFilename) startRestFallback();
+    return;
+  }
+  /* Connect to same host; adjust namespace if needed */
+  socket=io({transports:['websocket','polling'],reconnectionAttempts:5,reconnectionDelay:3000});
+
+  socket.on('connect',function(){
+    wsConnected=true;updateWSUI();
+    /* FIX 5: Stop REST fallback the moment WS reconnects.
+       session_start event may not fire immediately on reconnect. */
+    stopRestFallback();
+    toast('WebSocket connected','s',2500);
+    console.log('[WS] Connected, id=',socket.id);
+  });
+
+
+
+  socket.on('connect_error',function(err){
+    wsConnected=false;updateWSUI();
+    console.warn('[WS] connect_error',err.message);
+    /* FIX 4: Only start fallback if WS is truly offline.
+       A reconnect attempt may succeed — don't start polling prematurely. */
+    if(!wsConnected) startRestFallback();
+  });
+
+  socket.on('disconnect',function(){
+    wsConnected=false;updateWSUI();
+    wsConnected = false;
+    updateWSUI();
+
+  /* 🔥 FIX 7 — ADD HERE */
+    if(A.currentFilename){
+      g('stream-img').style.display = 'block';
+      g('the-vid').style.display = 'none';
+    }
+    startRestFallback();
+  });
+
+  /* ── VIOLATION event ──
+     Backend emits: socketio.emit('violation', violation_dict)
+     Payload: {id, time, plate, owner, violation, conf?, fps?, frame?}
+  */
+  socket.on('violation',function(data){
+    addViolation(data);
+    updStats();updDash();
+  });
+
+  /* ── DETECTION event ── (UPDATED)
+     Backend emits every frame with plate inside every overlay object.
+     Payload: {frame, fps, conf, plate, overlays:[{x1,y1,x2,y2,plate,...}], frame_w, frame_h, progress}
+  */
+  socket.on('detection', function(data) {
+    /* UI Logic: Show report buttons as soon as processing starts */
+    if (data.frame >= 1) {
+      g('btn-vres').style.display = 'inline-flex';
+      g('ptab-res').style.display = 'block';
+      g('tab-res').style.display = 'block';
+    }
+
+    /* Placeholder Text Logic */
+    if (data.frame <= 2) {
+      var ph = g('feed-ph');
+      if (ph) {
+        ph.innerHTML = 'Waiting for violations\u2026<br><span style="font-size:10px;opacity:.6">Detection running \u2014 plates appear when confirmed</span>';
+      }
+    }
+
+    /* Update HUD (FPS, Frames, Confidence) */
+    if (data.fps !== undefined) {
+      txt('fps-l', 'FPS ' + data.fps.toFixed(1));
+      txt('ov-f', 'FPS: ' + data.fps.toFixed(1));
+    }
+    if (data.frame !== undefined) {
+      txt('fc', data.frame.toLocaleString());
+      txt('ms-fr', data.frame.toLocaleString());
+      txt('ov-fr', 'Frame: ' + data.frame);
+    }
+    if (data.conf !== undefined && data.conf > 0) {
+      txt('ov-c', 'Conf: ' + data.conf.toFixed(3));
+      txt('ml-c', data.conf.toFixed(3));
+    }
+
+    /* Live HUD Update: Shows the current "Guess" even before confirmation */
+    if (data.plate) {
+      txt('ml-p', data.plate);
+    }
+
+    /* Canvas Rendering Logic
+       We use data.overlays for the live "Yellow Box" text */
+    if (data.overlays && data.overlays.length) {
+      drawPlateOverlays(data.overlays, data.frame_w || 1280, data.frame_h || 720);
+    } else {
+      var canvas = g('the-cv');
+      if (canvas) canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+    }
+
+    /* Progress Bar */
+    if (data.progress !== undefined) {
+      g('prg').style.width = Math.min(94, data.progress) + '%';
+    }
+  });
+
+  /* ── STREAM_DONE event ── backend signals end of video */
+  socket.on('stream_done',function(data){
+    finishProc(data);
+  });
+
+  /* ── STREAM_ERROR event ── backend could not open file */
+  socket.on('stream_error',function(data){
+    toast('Backend error: '+(data.message||'Could not open video'),'e',8000);
+    txt('proc-ht','Error: '+(data.message||'Could not open video'));
+    g('proc-ht').style.color='var(--red)';
+    txt('ml-s','ERROR');g('ml-s').className='v';
+    g('proc-dot').style.display='none';
+  });
+
+  /* ── SESSION_START event — server tells us when this run began ── */
+  socket.on('session_start',function(data){
+    /* Override JS timestamp with more accurate server time */
+    A.sessionStart=data.ts||A.sessionStart;
+    if(A.currentFilename){
+    g('stream-img').src = '/video_feed/' + encodeURIComponent(A.currentFilename);
+    g('stream-img').style.display = 'block';
+    g('the-vid').style.display = 'none';
+  }
+
+  stopRestFallback();
+  });
+}
+
+function updateWSUI(){
+  var on = wsConnected;
+
+  /* Dashboard WS status */
+  var dd = g('ws-dot-d'), dl = g('ws-label-d');
+  if(dd){
+    dd.className = 'ws-dot' + (on ? ' on' : ' off');
+    txt('ws-label-d', on ? 'WS Live' : 'WS Offline');
+  }
+
+  /* Processing WS status */
+  var pd = g('ws-dot-p'), pl = g('ws-label-p');
+  if(pd){
+    pd.className = 'ws-dot' + (on ? ' on' : ' off');
+    txt('ws-label-p', on ? 'WS Live' : 'WS Offline');
+  }
+
+  /* Video badge */
+  var bd = g('ws-badge-dot'), bl = g('ws-badge-label');
+  if(bd){
+    bd.className = 'ws-dot' + (on ? ' on' : ' off');
+    txt('ws-badge-label', on ? 'WS Live' : 'WS Offline');
+  }
+
+  txt('ml-ws', on ? 'Connected' : 'Disconnected');
+  if(g('ml-ws')){
+    g('ml-ws').className = on ? 'vg' : 'v';
+  }
+}
+
+/* ══════════════════════════════════════════════════════
+   FILE UPLOAD
+═══════════════════════════════════════════════════════ */
+var dz=g('dz');
+dz.onclick=function(){g('vf').click();};
+dz.ondragover=function(e){e.preventDefault();dz.classList.add('drag');};
+dz.ondragleave=function(){dz.classList.remove('drag');};
+dz.ondrop=function(e){e.preventDefault();dz.classList.remove('drag');if(e.dataTransfer.files[0])pickFile(e.dataTransfer.files[0]);};
+g('vf').onchange = function(e){
+  var file = e.target.files[0];
+  if(!file) return;
+
+  /* 🔥 FIX 5 — ADD HERE */
+  _restKnownIds = {};
+  A._restDone = false;
+
+  /* existing logic continues */
+  A.file = file;
+  openMo('mo-loc');
+};
+
+function pickFile(f){
+  A.file=f;
+  g('li-area').value='';g('li-city').value='';g('li-state').value='';
+  g('li-cam').value='CAM-'+String(Math.floor(Math.random()*900+100));
+  g('ir-tog').checked=false;
+  openMo('mo-loc');
+}
+
+g('ok-loc').onclick=function(){
+  var area=g('li-area').value.trim(),city=g('li-city').value.trim(),state=g('li-state').value;
+  if(!area||!city||!state){toast('Fill in area, city and state','e');return;}
+  A.area=area;A.city=city;A.state=state;
+  A.cam=g('li-cam').value.trim()||'CAM-001';
+  A.isIR=g('ir-tog').checked;A.loc=area+', '+city+', '+state;
+  closeMo('mo-loc');
+  uploadAndProcess();
+};
+
+function uploadAndProcess(){
+  clrTimers();
+  A.violations=[];A.notified={};
+  /* Set session timestamp so REST fallback only fetches THIS session's violations */
+  A.sessionStart=localTimestamp(new Date());
+  _restKnownIds={};
+  A._restDone=false;
+
+  /* Reset nav */
+  var lt=A.city+', '+A.state;
+  txt('d-loc',lt);g('d-loc').style.display='block';
+  txt('p-loc',lt);g('p-loc').style.display='block';
+  g('d-ir-tag').style.display=A.isIR?'inline-flex':'none';
+  g('p-ir').style.display=A.isIR?'block':'none';
+  g('proc-ir').style.display=A.isIR?'inline-flex':'none';
+
+  /* File info */
+  txt('proc-fn',A.file.name+' — '+(A.file.size/1048576).toFixed(1)+' MB — '+A.loc);
+
+  /* Reset processing UI */
+  resetProcUI();
+
+  /* Navigate first so vbox is visible and has size */
+  g('tab-proc').style.display='block';
+  SP('pg-proc');
+
+  /* Upload to backend */
+  var formData=new FormData();
+  formData.append('video',A.file);
+
+  toast('Uploading video to server…','i',6000);
+  txt('proc-ht','Uploading…');g('proc-ht').style.color='var(--amb)';
+  txt('ml-s','UPLOADING');g('ml-s').className='v';
+
+  fetch('/',{method:'POST',body:formData})
+    .then(function(res){return res.json();})
+    .then(function(data){
+      if(data.status!=='ok'){throw new Error(data.message||'Upload failed');}
+      A.currentFilename=data.filename;
+      startMJPEGStream(A.currentFilename);
+      if(!socket || !socket.connected) initWebSocket();
+      if(!wsConnected) startRestFallback();
+      txt('fst','Processing…');g('fst').style.color='var(--grn)';
+      toast('Processing started — bounding boxes via WebSocket','s');
+      txt('proc-ht',A.isIR?'Detecting — Infrared mode active':'Detecting — YOLOv8 + PaddleOCR active');
+      g('proc-ht').style.color='var(--grn)';
+      txt('ml-s','RUNNING');g('ml-s').className='vg';
+      var dot=g('proc-dot');dot.style.display='inline-block';dot.className='dot dg';
+      g('feed-dot').style.display='inline-block';
+      g('ov-tl').style.display='block';g('ov-tr').style.display='block';
+    })
+    .catch(function(err){
+      toast('Upload failed: '+err.message,'e');
+      txt('proc-ht','Upload failed');g('proc-ht').style.color='var(--red)';
+    });
+}
+
+function startMJPEGStream(filename){
+  var si=g('stream-img');
+  var vid=g('the-vid');
+  vid.style.display='none';
+  si.style.display='block';
+  si.src='/video_feed/'+encodeURIComponent(filename);
+  si.onerror=function(){
+    toast('Stream error — check backend','e',5000);
+    si.style.display='none';
+    vid.style.display='block';
+  };
+  /* Sync canvas size once stream image loads */
+  si.onload=function(){syncVboxHeight();};
+}
+
+function resetProcUI(){
+  g('feed').innerHTML='<div id="feed-ph" style="font-size:12px;color:var(--t3);text-align:center;padding:32px 0;font-style:italic;line-height:1.8">Uploading video…<br>Detections appear here in real-time.</div>';
+  txt('fc','0');txt('fv','0');txt('fst','Uploading…');g('fst').style.color='var(--t3)';
+  g('prg').style.width='0%';g('btn-vres').style.display='none';
+  g('ptab-res').style.display='none';g('tab-res').style.display='none';
+  g('proc-dot').style.display='none';g('feed-dot').style.display='none';g('feed-cnt').style.display='none';
+  txt('proc-ht','Uploading video…');g('proc-ht').style.color='var(--t2)';
+  g('ov-tl').style.display='none';g('ov-tr').style.display='none';
+  g('ov-ir').style.display=A.isIR?'block':'none';
+  txt('ov-model',A.isIR?'YOLOv8-IR + PaddleOCR':'YOLOv8 + PaddleOCR');
+  txt('ms-v','0');txt('ms-r','0');txt('ms-f','Rs.0');txt('ms-fr','0');
+  txt('ml-s','IDLE');g('ml-s').className='v';
+  txt('ml-m',A.isIR?'Infrared / Thermal':'Standard RGB');g('ml-m').className=A.isIR?'vv':'v';
+  txt('ml-c','—');txt('ml-p','—');txt('ml-l',A.loc);
+  clearCanvas();
+}
+
+/* ══════════════════════════════════════════════════════
+   BOUNDING BOX CANVAS RENDERER
+   Draws boxes received from WebSocket 'detection' events.
+   Boxes: [{x1,y1,x2,y2,label,conf,color?}]
+   Coords are pixel coords from original video frame (frame_w x frame_h).
+   We scale to canvas display size.
+═══════════════════════════════════════════════════════ */
+function drawBoxes(boxes, frameW, frameH){
+  var cv=g('the-cv');
+  var box=g('vbox');
+  var W=box.offsetWidth||640;
+  var H=box.offsetHeight||360;
+  cv.width=W;cv.height=H;
+  var ctx=cv.getContext('2d');
+  ctx.clearRect(0,0,W,H);
+
+  /* Scale factors from original video to display size */
+  var scX=W/frameW;
+  var scY=H/frameH;
+
+  /* IR ambient tint */
+  if(A.isIR){ctx.fillStyle='rgba(100,50,200,.06)';ctx.fillRect(0,0,W,H);}
+
+  boxes.forEach(function(b){
+    var x1=b.x1*scX, y1=b.y1*scY, x2=b.x2*scX, y2=b.y2*scY;
+    var bw=x2-x1, bh=y2-y1;
+    var label=b.label||'';
+    var conf=b.conf!==undefined?b.conf.toFixed(2):'';
+
+    /* Pick colour */
+    var col=b.color||colorForLabel(label);
+    var colAlpha=col.replace(')',',0.15)').replace('rgb','rgba');
+
+    /* Draw box */
+    ctx.strokeStyle=col;
+    ctx.lineWidth=2.5;
+    ctx.strokeRect(x1,y1,bw,bh);
+
+    /* Fill for no-helmet violations */
+    if(isViolation(label)){
+      ctx.fillStyle=colAlpha;
+      ctx.fillRect(x1,y1,bw,bh);
+    }
+
+    /* IR glow */
+    if(A.isIR&&isViolation(label)){
+      ctx.save();
+      ctx.shadowColor=col;ctx.shadowBlur=18;
+      ctx.strokeStyle=col;ctx.lineWidth=1.5;
+      ctx.beginPath();ctx.ellipse(x1+bw/2,y1+bh/2,bw/2+10,bh/2+10,0,0,Math.PI*2);
+      ctx.stroke();ctx.restore();
+    }
+
+    /* Label pill */
+    var txt2=(label+(conf?' '+conf:'')).toUpperCase();
+    ctx.font='bold 11px IBM Plex Mono, monospace';
+    var tw=ctx.measureText(txt2).width;
+    var pillW=tw+14,pillH=20;
+    var pillX=x1,pillY=y1-pillH-3;
+    if(pillY<0)pillY=y1+3;
+    ctx.fillStyle=col;
+    roundRect(ctx,pillX,pillY,pillW,pillH,5);
+    ctx.fill();
+    ctx.fillStyle='#000';
+    ctx.textBaseline='middle';
+    ctx.fillText(txt2,pillX+7,pillY+pillH/2);
+
+    /* Plate number display */
+    if(b.plate){
+      var pw=ctx.measureText(b.plate).width;
+      ctx.fillStyle='rgba(244,63,94,.92)';
+      ctx.fillRect(x1,y2+4,pw+16,22);
+      ctx.fillStyle='#fff';
+      ctx.font='bold 11px IBM Plex Mono, monospace';
+      ctx.fillText(b.plate,x1+8,y2+15);
+    }
+  });
+}
+
+function colorForLabel(label){
+  label=(label||'').toLowerCase();
+  if(label.includes('no')||label.includes('without'))return 'rgb(244,63,94)';
+  if(label.includes('helmet'))return 'rgb(16,185,129)';
+  if(label.includes('bike')||label.includes('motor'))return 'rgb(59,130,246)';
+  if(label.includes('plate'))return 'rgb(245,158,11)';
+  return 'rgb(167,139,250)';
+}
+
+function isViolation(label){
+  label=(label||'').toLowerCase();
+  return label.includes('no')||label.includes('without');
+}
+
+function roundRect(ctx,x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y);ctx.lineTo(x+w-r,y);ctx.arcTo(x+w,y,x+w,y+r,r);
+  ctx.lineTo(x+w,y+h-r);ctx.arcTo(x+w,y+h,x+w-r,y+h,r);
+  ctx.lineTo(x+r,y+h);ctx.arcTo(x,y+h,x,y+h-r,r);
+  ctx.lineTo(x,y+r);ctx.arcTo(x,y,x+r,y,r);ctx.closePath();
+}
+
+/* ══════════════════════════════════════════════════════
+   DRAW PLATE OVERLAYS — UPDATED (floating yellow plate effect)
+   Uses box.plate from stabilize_plate / reconstruct_plate.
+   Renders a cyan rider box + floating yellow plate label + red "NO HELMET" tag.
+   overlays: [{x1,y1,x2,y2,plate}], coords in original frame pixels.
+   Scaling ensures correct alignment even on browser resize.
+═══════════════════════════════════════════════════════ */
+function drawPlateOverlays(overlays, frameW, frameH) {
+  var canvas = g('the-cv');
+  canvas.width  = canvas.offsetWidth;
+  canvas.height = canvas.offsetHeight;
+  var ctx = canvas.getContext('2d');
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  /* Scale canvas to match the container's current size */
+  var displayW = canvas.clientWidth;
+  var displayH = canvas.clientHeight;
+  canvas.width = displayW;
+  canvas.height = displayH;
+
+  var scaleX = displayW / frameW;
+  var scaleY = displayH / frameH;
+
+  ctx.clearRect(0, 0, displayW, displayH);
+
+  overlays.forEach(function(box) {
+    var x1 = box.x1 * scaleX;
+    var y1 = box.y1 * scaleY;
+    var x2 = box.x2 * scaleX;
+    var y2 = box.y2 * scaleY;
+    var w = x2 - x1;
+
+    /* 1. Draw the Rider Bounding Box (Cyan) */
+    ctx.strokeStyle = '#00ffff';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x1, y1, w, y2 - y1);
+
+    /* 2. Draw the Yellow Label Box for the Plate */
+    var label = box.plate || 'SCANNING...';
+    ctx.font = "bold 14px 'Courier New', monospace";
+    var textWidth = ctx.measureText(label).width;
+
+    /* Background box */
+    ctx.fillStyle = 'rgba(255, 255, 0, 0.9)';
+    ctx.fillRect(x1, y1 - 25, textWidth + 15, 25);
+
+    /* Plate Text */
+    ctx.fillStyle = 'black';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillText(label, x1 + 7, y1 - 7);
+
+    /* 3. "No Helmet" tag */
+    ctx.fillStyle = 'rgba(255, 0, 0, 0.8)';
+    ctx.fillRect(x1, y1, 80, 18);
+    ctx.fillStyle = 'white';
+    ctx.font = '10px Arial';
+    ctx.fillText('NO HELMET', x1 + 5, y1 + 13);
+  });
+}
+
+function clearCanvas(){
+  var cv=g('the-cv');if(cv)cv.getContext('2d').clearRect(0,0,cv.width,cv.height);
+}
+
+/* ══════════════════════════════════════════════════════
+   PLATE VALIDATION + DEDUPLICATION ENGINE
+   Problems solved:
+   1. OCR noise → normalizePlate() fixes common char swaps
+   2. Garbage readings ("J","7A") → plateScore() rejects them
+   3. Same vehicle = multiple records → plateKey() + upgrade logic
+═══════════════════════════════════════════════════════ */
+
+/* Fix the most common OCR character confusions in plates */
+function normalizePlate(raw){
+  if(!raw)return'';
+  var s=raw.toUpperCase().replace(/[^A-Z0-9]/g,'');
+  /* In the LETTER positions (first 2, chars 4-6) O→0 is wrong; fix 0→O */
+  /* In the DIGIT positions (chars 2-4, last 4) swap letter lookalikes */
+  /* Strategy: apply a global pass then let plateScore rank the result */
+  s=s.replace(/\bI\b/g,'1');  /* lone I is always 1 */
+  s=s.replace(/O(?=[0-9])/g,'0').replace(/([0-9])O/g,'$10'); /* O next to digits → 0 */
+  s=s.replace(/Q/g,'0');      /* Q → 0 (very common OCR error) */
+  s=s.replace(/\$/g,'S');
+  return s;
+}
+
+/*  Score 0–100: how "plate-like" is this string?
+    Reject anything below MIN_SCORE (40). */
+var MIN_PLATE_SCORE = 40;
+var MIN_PLATE_LEN   = 5;   /* real plates are 6–10 chars; 5 is the floor */
+
+function plateScore(plate){
+  if(!plate)return 0;
+  var s=normalizePlate(plate);
+  if(s.length < MIN_PLATE_LEN) return 0;   /* too short → instant reject */
+
+  var score = 0;
+  var hasLetter = /[A-Z]/.test(s);
+  var hasDigit  = /[0-9]/.test(s);
+
+  /* Must have BOTH letters AND digits — a real plate always does */
+  if(!hasLetter || !hasDigit) return 0;
+
+  /* Length bonus: 6→30, 7→50, 8→70, 9→85, 10→100 */
+  var lenScores = {5:20,6:35,7:55,8:75,9:90,10:100};
+  score += (lenScores[Math.min(s.length,10)] || 100);
+
+  /* Indian state-code prefix bonus (+20) */
+  var STATES=['TN','KL','KA','AP','TS','MH','DL','GJ','RJ','UP','MP','WB','HR','PB','BR','OR','JH','CG','AS','JK'];
+  if(STATES.indexOf(s.substring(0,2))!==-1) score+=20;
+
+  /* Classic Indian format: 2L+2D+1-3L+4D e.g. TN07AB1234 (+15) */
+  if(/^[A-Z]{2}[0-9]{2}[A-Z]{1,3}[0-9]{4}$/.test(s)) score+=15;
+
+  /* BH-series format: 22BH1234AA (+15) */
+  if(/^[0-9]{2}BH[0-9]{4}[A-Z]{2}$/.test(s)) score+=15;
+
+  /* Penalty: looks like random noise (long runs of same char) */
+  if(/(.)\1{3,}/.test(s)) score-=30;
+
+  return Math.max(0, Math.min(100, score));
+}
+
+/* Canonical key: normalise → keep only alphanumeric, uppercase */
+function plateKey(plate){
+  return normalizePlate(plate||'').replace(/[^A-Z0-9]/g,'');
+}
+
+/* Are two plate strings the same vehicle?
+   Match if ≥70% of characters align OR edit distance ≤ 2 (for 6-8 char plates) */
+function platesMatch(a,b){
+  var ka=plateKey(a), kb=plateKey(b);
+  if(!ka||!kb)return false;
+  if(ka===kb)return true;
+  /* Prefix/suffix containment: one is a substring of the other */
+  if(ka.length>=5 && kb.length>=5){
+    if(ka.indexOf(kb)!==-1||kb.indexOf(ka)!==-1)return true;
+  }
+  /* Simple edit-distance ≤ 2 for strings of similar length */
+  if(Math.abs(ka.length-kb.length)>2)return false;
+  var short=ka.length<=kb.length?ka:kb;
+  var long_=ka.length<=kb.length?kb:ka;
+  var mismatches=0;
+  for(var i=0;i<short.length;i++){if(short[i]!==long_[i])mismatches++;}
+  mismatches+=long_.length-short.length;
+  return mismatches<=2;
+}
+
+/* ══════════════════════════════════════════════════════
+   VIOLATION FEED (from WebSocket 'violation' event)
+   Now with: plate validation, normalization, deduplication,
+   and upgrade (replace weaker reading with better one).
+═══════════════════════════════════════════════════════ */
+function normalizeViolationRecord(v){
+  v=v||{};
+  var out={};
+  Object.keys(v).forEach(function(k){out[k]=v[k];});
+  if(out.timestamp&&!out.time)out.time=out.timestamp;
+  if(out.fine_amount!==undefined&&out.amt===undefined)out.amt=out.fine_amount;
+  if(out.location&&!out.loc)out.loc=out.location;
+  if(out.id!==undefined&&!out.uid)out.uid=String(out.id);
+  return out;
+}
+
+function isBackendConfirmedViolation(v){
+  return !!(v&&(v.id!==undefined||v.timestamp||v.time||v.violation));
+}
+
+function syncViolationsFromServer(done){
+  var url='/api/violations'+(A.sessionStart?'?since='+encodeURIComponent(A.sessionStart):'');
+  return fetch(url)
+    .then(function(r){
+      if(!r.ok)throw new Error('API error');
+      return r.json();
+    })
+    .then(function(rows){
+      if(!Array.isArray(rows))return;
+      rows.forEach(function(v){
+        if(v.id!==undefined&&_restKnownIds[v.id])return;
+        if(v.id!==undefined)_restKnownIds[v.id]=true;
+        addViolation(normalizeViolationRecord({
+          uid:v.id,
+          id:v.id,
+          time:v.timestamp,
+          timestamp:v.timestamp,
+          plate:(v.plate||'').toUpperCase().trim(),
+          owner:v.owner,
+          violation:v.violation,
+          amt:v.fine_amount,
+          fine_amount:v.fine_amount,
+          loc:v.location||A.loc,
+          location:v.location||A.loc,
+          video_file:v.video_file
+        }));
+      });
+      updStats();
+      updDash();
+      if(done)done();
+    });
+}
+
+function addViolation(v){
+  v=normalizeViolationRecord(v);
+  var backendConfirmed=isBackendConfirmedViolation(v);
+  if(!v.loc)v.loc=A.loc;
+  if(!v.amt)v.amt=1000;
+  if(!v.uid)v.uid='v_'+Date.now()+'_'+Math.random().toString(36).slice(2,7);
+  if(v.id!==undefined)_restKnownIds[v.id]=true;
+
+  for(var ui=0;ui<A.violations.length;ui++){
+    if(String(A.violations[ui].uid)===String(v.uid)){
+      return;
+    }
+  }
+
+  /* ── 1. Normalize the raw OCR plate ── */
+  var rawPlate = (v.plate||'').toUpperCase().trim();
+  var normPlate = normalizePlate(rawPlate);
+  var score = plateScore(normPlate);
+
+  /* ── 2. Hard reject garbage readings ── */
+  if(score < MIN_PLATE_SCORE && !backendConfirmed){
+    console.log('[PLATE FILTER] Rejected "'+rawPlate+'" (score='+score+')');
+    return; /* Drop this violation completely */
+  }
+
+  /* Use normalized plate from here on */
+  v.plate = score < MIN_PLATE_SCORE ? (rawPlate||'UNKNOWN') : normPlate;
+  v._score = score;
+  v._backendConfirmed = backendConfirmed;
+
+  /* ── 3. Deduplication: find an existing violation from the same vehicle ── */
+  var existingIdx = -1;
+  if(score >= MIN_PLATE_SCORE){
+    for(var i=0;i<A.violations.length;i++){
+      if(platesMatch(A.violations[i].plate, normPlate)){
+        existingIdx=i;break;
+      }
+    }
+  }
+
+  if(existingIdx !== -1){
+    var existing = A.violations[existingIdx];
+    if(score > (existing._score||0)){
+      /* UPGRADE: new reading is better — replace plate text, keep the record */
+      console.log('[PLATE UPGRADE] "'+existing.plate+'" → "'+normPlate+'" ('+existing._score+'→'+score+')');
+      existing.plate = normPlate;
+      existing._score = score;
+      /* Refresh just that feed card */
+      refreshFeedCard(existing);
+    } else {
+      console.log('[PLATE DEDUP] Skipped "'+normPlate+'" (already have "'+existing.plate+'")');
+    }
+    /* Either way do NOT add a second record */
+    return;
+  }
+
+  /* ── 4. New unique violation — add it ── */
+  A.violations.push(v);
+
+  var feed=g('feed'),ph=g('feed-ph');
+  if(ph)ph.parentNode.removeChild(ph);
+
+  var el=document.createElement('div');
+  el.className='fe';
+  el.id='feed-card-'+v.uid;
+  el.innerHTML=buildFeedCard(v);
+  feed.insertBefore(el,feed.firstChild);
+
+  /* Counters */
+  txt('fv',A.violations.length);
+  g('feed-cnt').style.display='inline-flex';
+  txt('feed-cnt',A.violations.length+' event'+(A.violations.length!==1?'s':''));
+}
+
+function buildFeedCard(v){
+  var scoreBar = v._score>=70?'<span style="font-size:9px;color:var(--grn);font-family:var(--mono);margin-left:6px">▲ HIGH CONF</span>':
+                 v._score>=50?'<span style="font-size:9px;color:var(--amb);font-family:var(--mono);margin-left:6px">● MED CONF</span>':'';
+  if(v._score<50){
+    scoreBar='<span style="font-size:9px;color:var(--red);font-family:var(--mono);margin-left:6px">LOW OCR</span>';
+  }
+  return '<div class="fetop"><span class="fepl">'+(v.plate||'UNKNOWN')+'</span>'+scoreBar+
+         '<span class="fets">'+(v.time||new Date().toLocaleTimeString('en-IN'))+'</span></div>'+
+         '<div style="display:flex;align-items:center;gap:9px;margin-bottom:4px"><span class="fenm">'+(v.owner||'Unknown')+'</span>'+
+         '<span class="fefi">Rs.'+(v.amt||1000).toLocaleString()+'</span></div>'+
+         '<div class="felo">'+(v.loc||A.loc||'—')+'</div>';
+}
+
+function refreshFeedCard(v){
+  var el=g('feed-card-'+v.uid);
+  if(el)el.innerHTML=buildFeedCard(v);
+  /* Also refresh results table if visible */
+  if(g('pg-res').classList.contains('on'))showResults();
+}
+
+function updStats(){
+  var tot=0,rid=0;
+  A.violations.forEach(function(v){tot+=(v.amt||1000);rid+=(v.riders||1);});
+  txt('ms-v',A.violations.length);txt('ms-r',rid);txt('ms-f','Rs.'+tot.toLocaleString('en-IN'));
+}
+
+function updDash(){
+  var tot=0;A.violations.forEach(function(v){tot+=(v.amt||1000);});
+  txt('d-v',A.violations.length);txt('d-a','Rs.'+tot.toLocaleString('en-IN'));
+  var nc=0;Object.keys(A.notified).forEach(function(k){if(A.notified[k])nc++;});
+  txt('d-n',nc);
+}
+
+/* ══════════════════════════════════════════════════════
+   FINISH PROCESSING
+═══════════════════════════════════════════════════════ */
+/* ── REST FALLBACK ───────────────────────────────────────────────────
+   When WebSocket fails (Windows werkzeug 500) we poll /api/violations
+   every 2 s so the live feed and violation count still update.
+   Also polls /api/stats for frame count progress.
+──────────────────────────────────────────────────────────────────── */
+function startRestFallback(){
+  if(!A.currentFilename) return;
+  if(_restPollTimer) return;
+
+  console.log('[REST FALLBACK] start');
+  txt('fst','Processing (REST mode)…');
+  g('fst').style.color='var(--amb)';
+  syncViolationsFromServer().catch(function(e){
+    console.warn('[REST] violation fetch error', e);
+  });
+
+  /* Auto-stop after 10 min */
+  _restKillTimer = setTimeout(function(){
+    stopRestFallback();
+  }, 600000);
+
+  _restPollTimer = setInterval(function(){
+
+    /* 🔥 IMPORTANT: stop if WS is back */
+    if(wsConnected){
+      stopRestFallback();
+      return;
+    }
+
+    syncViolationsFromServer().catch(function(e){
+      console.warn('[REST] violation fetch error', e);
+    });
+
+    /* Processing status */
+    if(A.currentFilename && !A._restDone){
+
+      fetch('/api/processing_status/' + encodeURIComponent(A.currentFilename))
+        .then(function(r){
+          if(!r.ok) throw new Error('API error');
+          return r.json();
+        })
+        .then(function(s){
+          if(!s) return;
+
+          if(s.session_start){
+            A.sessionStart = s.session_start;
+          }
+
+          /* Progress */
+          if(s.total && s.frame){
+            g('prg').style.width = Math.min(94, Math.round((s.frame/s.total)*100)) + '%';
+            txt('fc', s.frame.toLocaleString());
+          }
+
+          /* Completion */
+          if(s.status === 'done'){
+            A._restDone = true;
+            stopRestFallback();
+            finishProc({total:s.total, violations:s.violations});
+          }
+
+        }).catch(function(e){
+          console.warn('[REST] status error', e);
+        });
+    }
+
+  }, 2000);
+}
+
+function stopRestFallback(){
+  if(_restKillTimer){
+    clearTimeout(_restKillTimer);
+    _restKillTimer = null;
+  }
+
+  if(_restPollTimer){
+    clearInterval(_restPollTimer);
+    _restPollTimer = null;
+  }
+
+  txt('fst','Processing (Live)…');
+  g('fst').style.color='var(--grn)';
+}
+
+function finishProc(data){
+  clrTimers();clearCanvas();
+  stopRestFallback();
+  var vcount=A.violations.length;
+  if(data&&data.violations!==undefined)vcount=data.violations;
+  A.vids++;
+  g('proc-dot').style.display='none';g('feed-dot').style.display='none';
+  txt('proc-ht','Detection complete — '+vcount+' violation(s) found');
+  g('proc-ht').style.color='var(--grn)';
+  txt('fst','Complete');g('fst').style.color='var(--grn)';
+  g('prg').style.width='100%';txt('ml-s','COMPLETE');g('ml-s').className='vg';
+  if(data&&data.total)txt('fc',data.total.toLocaleString());
+  g('btn-vres').style.display='inline-flex';
+  g('ptab-res').style.display='block';g('tab-res').style.display='block';
+  g('ov-tl').style.display='none';g('ov-tr').style.display='none';
+  txt('d-vp',A.vids);
+  if(data&&data.violations!==undefined&&Number(data.violations)>A.violations.length){
+    syncViolationsFromServer(function(){
+      var synced=A.violations.length;
+      txt('fv',synced);
+      txt('ms-v',synced);
+      txt('d-v',synced);
+      txt('rs-v',synced);
+      txt('proc-ht','Detection complete - '+synced+' violation(s) found');
+      if(g('pg-res').classList.contains('on'))showResults();
+    }).catch(function(e){
+      console.warn('[REST] final sync error', e);
+    });
+  }
+  toast('Processing complete — '+vcount+' violations found.','s',6000);
+}
+
+/* ══════════════════════════════════════════════════════
+   RESULTS PAGE
+═══════════════════════════════════════════════════════ */
+function showResults(){
+  var tot=0;A.violations.forEach(function(v){tot+=(v.amt||1000);});
+  var nc=0;Object.keys(A.notified).forEach(function(k){if(A.notified[k])nc++;});
+  txt('res-sub',new Date().toLocaleDateString('en-IN',{weekday:'long',day:'2-digit',month:'long',year:'numeric'})+' — Camera: '+A.cam+' — '+A.loc+(A.isIR?' — Infrared Mode':''));
+  txt('rs-v',A.violations.length);txt('rs-a','Rs.'+tot.toLocaleString('en-IN'));
+  txt('rs-n',nc);txt('rs-loc',A.city+', '+A.state);
+
+  var tb=g('rtb');tb.innerHTML='';
+  A.violations.forEach(function(v,i){
+    var noted=!!A.notified[v.uid];
+    var scoreCol = v._score>=70?'var(--grn)':v._score>=50?'var(--amb)':'var(--red)';
+    var scoreLbl = v._score>=70?'High':(v._score>=50?'Medium':'Low');
+    var tr=document.createElement('tr');
+    tr.innerHTML=
+      '<td style="font-family:var(--mono);color:var(--t3);font-size:12px;font-weight:600">'+(i+1)+'</td>'+
+      '<td style="font-family:var(--mono);font-size:11px;color:var(--t2)">'+(v.time||'—')+'</td>'+
+      '<td style="font-weight:700;color:var(--t1)">'+(v.owner||'Unknown')+'</td>'+
+      '<td><span class="pchip">'+(v.plate||'—')+'</span>'+
+        '<span style="font-size:9px;color:'+scoreCol+';font-family:var(--mono);margin-left:7px;vertical-align:middle">'+scoreLbl+'</span></td>'+
+      '<td><span class="tag tr2">'+(v.violation||'No Helmet')+'</span></td>'+
+      '<td><span class="famt">Rs.'+(v.amt||1000).toLocaleString()+'</span></td>'+
+      '<td><span class="tag '+(noted?'tg':'tr2')+'">'+(noted?'Notified':'Pending')+'</span></td>'+
+      '<td>'+(noted?'<span style="font-size:11px;font-weight:700;color:var(--grn)">Sent</span>':'<button class="btn bs xs" onclick="openNotif(\''+v.uid+'\')">Notify</button>')+'</td>';
+    tb.appendChild(tr);
+  });
+  SP('pg-res');
+}
+
+g('btn-na').onclick=function(){
+  var n=0;A.violations.forEach(function(v){if(!A.notified[v.uid]){A.notified[v.uid]=true;n++;}});
+  updDash();showResults();toast('SMS notices sent to '+n+' violator(s)','s');
+};
+
+g('btn-csv').onclick=function(){window.location.href='/download_report';};
+
+/* ══════════════════════════════════════════════════════
+   NOTIFY (SMS preview modal)
+═══════════════════════════════════════════════════════ */
+function openNotif(uid){
+  var v=null;A.violations.forEach(function(x){if(x.uid===uid)v=x;});if(!v)return;
+  A.pnotif=v;
+  txt('notif-to','To: '+(v.owner||'Unknown')+' | '+(v.phone?'+91 '+v.phone:'No phone on record'));
+  /* Pre-fill email from violation data (backend includes it from vehicles table) */
+  var emailEl=g('notif-email');
+  if(emailEl){emailEl.value=v.email||'';}
+  var statusEl=g('notif-email-status');
+  if(statusEl){statusEl.style.display='none';statusEl.textContent='';}
+  txt('notif-msg',
+    'Dear '+(v.owner||'Vehicle Owner')+',\n\n'+
+    'A helmet violation challan of Rs.'+(v.amt||1000)+'/- has been issued against vehicle '+(v.plate||'Unknown')+
+    ' at '+(v.loc||A.loc)+' on '+(v.time||new Date().toLocaleString('en-IN'))+'.\n\n'+
+    'Pay within 30 days at your nearest traffic station or via parivahan.gov.in.\n\n'+
+    'Wearing a helmet is mandatory and saves lives.\n\n— HelmetDetect AI System'
+  );
+  openMo('mo-notif');
+}
+g('ok-notif').onclick=function(){
+  if(!A.pnotif)return;
+  /* Impose fine via backend */
+  fetch('/impose_fine',{
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({
+      violation_id:A.pnotif.id||A.pnotif.uid,
+      plate:A.pnotif.plate,
+      location:A.loc,
+      amount:A.pnotif.amt||1000
+    })
+  }).then(function(r){return r.json();}).then(function(d){toast(d.message||'Notice sent','s');}).catch(function(){toast('Notice queued (backend offline)','w');});
+  A.notified[A.pnotif.uid]=true;
+  closeMo('mo-notif');
+  toast('Notice sent to '+(A.pnotif.owner||A.pnotif.plate),'s');
+  updDash();showResults();A.pnotif=null;
+};
+
+/* ── EMAIL SEND BUTTON ── */
+g('btn-send-email').onclick=function(){
+  if(!A.pnotif){toast('No violation selected','e');return;}
+  var emailEl=g('notif-email');
+  var toEmail=(emailEl?emailEl.value.trim():'') || (A.pnotif.email||'');
+  if(!toEmail){toast('Enter an email address','e');return;}
+
+  var btn=g('btn-send-email');
+  btn.textContent='Sending...';btn.disabled=true;
+
+  fetch('/api/send_email',{
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({
+      violation_id: A.pnotif.id||A.pnotif.uid,
+      plate:        A.pnotif.plate,
+      location:     A.loc,
+      timestamp:    A.pnotif.time||'',
+      amount:       A.pnotif.amt||1000,
+      email:        toEmail
+    })
+  })
+  .then(function(r){
+  if(!r.ok) throw new Error('API error');
+  return r.json();
+  })
+  .then(function(d){
+    btn.textContent='Send Email';btn.disabled=false;
+    var statusEl=g('notif-email-status');
+    if(d.status==='ok'){
+      statusEl.style.display='block';
+      statusEl.style.color='var(--grn)';
+      statusEl.textContent='Email sent to '+d.email;
+      toast('Email sent to '+d.email,'s',4000);
+      /* Mark notified */
+      if(A.pnotif){A.notified[A.pnotif.uid]=true;updDash();}
+    } else {
+      statusEl.style.display='block';
+      statusEl.style.color='var(--red)';
+      statusEl.textContent='Failed: '+(d.message||'Unknown error');
+      toast('Email failed: '+(d.message||'error'),'e',6000);
+    }
+  })
+  .catch(function(err){
+    btn.textContent='Send Email';btn.disabled=false;
+    toast('Network error sending email','e');
+  });
+};
+
+/* ══ BOOT ══ */
+SP('pg-login');
+</script>
+</body>
+</html>

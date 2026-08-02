@@ -1,0 +1,7 @@
+names:
+- number_plate
+- helmet
+nc: 2
+path: /content/dataset/HelmetViolationsV2
+train: train/images
+val: valid/images
